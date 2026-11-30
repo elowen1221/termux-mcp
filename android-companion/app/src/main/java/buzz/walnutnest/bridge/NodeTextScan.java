@@ -107,7 +107,7 @@ final class NodeTextScan {
         }
     }
 
-    private static JSONArray boundsJson(Rect rect) {
+    private static JSONArray boundsJson(Rect rect) throws org.json.JSONException {
         return new JSONArray(new int[]{rect.left, rect.top, rect.right, rect.bottom});
     }
 }
