@@ -1,5 +1,6 @@
 package buzz.walnutnest.bridge;
 
+import android.graphics.Rect;
 import android.view.accessibility.AccessibilityNodeInfo;
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -30,9 +31,12 @@ final class NodeTextScan {
         if (root == null) throw new IllegalStateException("Accessibility root unavailable");
         Budget budget = new Budget();
         JSONArray nodes = new JSONArray();
-        walk(root, "root", 0, false, budget, nodes);
+        Rect rootBounds = new Rect();
+        root.getBoundsInScreen(rootBounds);
+        walk(root, "root", 0, false, null, budget, nodes);
         JSONObject result = new JSONObject();
         result.put("nodes", nodes);
+        result.put("window_bounds", boundsJson(rootBounds));
         result.put("visited_nodes", budget.visited);
         result.put("max_depth_seen", budget.maxDepthSeen);
         result.put("emitted_nodes", budget.emitted);
@@ -45,6 +49,7 @@ final class NodeTextScan {
             String path,
             int depth,
             boolean parentEditable,
+            Rect parentBounds,
             Budget budget,
             JSONArray results
     ) throws Exception {
@@ -75,13 +80,19 @@ final class NodeTextScan {
                 record.put("path", path);
                 record.put("class", className);
                 record.put("text", text);
+                Rect nodeBounds = new Rect();
+                node.getBoundsInScreen(nodeBounds);
                 record.put("editable", false);
+                record.put("bounds", boundsJson(nodeBounds));
+                if (parentBounds != null) record.put("parent_bounds", boundsJson(parentBounds));
                 results.put(record);
                 budget.emitted++;
                 budget.totalChars += text.length();
             }
         }
 
+        Rect currentBounds = new Rect();
+        node.getBoundsInScreen(currentBounds);
         int count = node.getChildCount();
         if (depth >= MAX_DEPTH && count > 0) {
             budget.truncated = true;
@@ -90,9 +101,13 @@ final class NodeTextScan {
         for (int i = 0; i < count; i++) {
             AccessibilityNodeInfo child = node.getChild(i);
             if (child != null) {
-                walk(child, path + "/" + i, depth + 1, false, budget, results);
+                walk(child, path + "/" + i, depth + 1, false, currentBounds, budget, results);
             }
             if (budget.truncated) break;
         }
+    }
+
+    private static JSONArray boundsJson(Rect rect) {
+        return new JSONArray(new int[]{rect.left, rect.top, rect.right, rect.bottom});
     }
 }
