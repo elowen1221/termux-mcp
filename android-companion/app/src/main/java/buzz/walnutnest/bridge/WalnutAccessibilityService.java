@@ -20,10 +20,15 @@ import android.view.accessibility.AccessibilityEvent;
 import android.view.accessibility.AccessibilityNodeInfo;
 import android.view.accessibility.AccessibilityWindowInfo;
 import java.util.ArrayList;
+import java.util.ArrayDeque;
 import java.util.List;
 
 public final class WalnutAccessibilityService extends AccessibilityService {
     private static volatile WalnutAccessibilityService instance;
+    private static final int EVENT_RING_CAPACITY = 256;
+    private final Object eventLock = new Object();
+    private final ArrayDeque<JSONObject> eventRing = new ArrayDeque<>();
+    private long eventSequence = 0L;
     private BridgeHttpServer bridgeServer;
 
     public static WalnutAccessibilityService get(){ return instance; }
@@ -42,7 +47,66 @@ public final class WalnutAccessibilityService extends AccessibilityService {
         super.onDestroy();
     }
 
-    @Override public void onAccessibilityEvent(AccessibilityEvent event){}
+    @Override public void onAccessibilityEvent(AccessibilityEvent event){
+        if(event==null) return;
+        try{
+            JSONObject item=new JSONObject();
+            item.put("received_at_ms",System.currentTimeMillis());
+            item.put("event_time_uptime_ms",event.getEventTime());
+            item.put("event_type",event.getEventType());
+            item.put("event_type_name",AccessibilityEvent.eventTypeToString(event.getEventType()));
+            CharSequence pkg=event.getPackageName();
+            CharSequence cls=event.getClassName();
+            item.put("package",pkg==null?JSONObject.NULL:String.valueOf(pkg));
+            item.put("class",cls==null?JSONObject.NULL:String.valueOf(cls));
+            item.put("content_change_types",event.getContentChangeTypes());
+            item.put("window_id",event.getWindowId());
+            AccessibilityNodeInfo source=event.getSource();
+            if(source!=null){
+                Rect bounds=new Rect(); source.getBoundsInScreen(bounds);
+                item.put("source_bounds",new JSONArray(new int[]{bounds.left,bounds.top,bounds.right,bounds.bottom}));
+                item.put("source_clickable",source.isClickable());
+                item.put("source_editable",source.isEditable());
+            }
+            synchronized(eventLock){
+                item.put("seq",++eventSequence);
+                eventRing.addLast(item);
+                while(eventRing.size()>EVENT_RING_CAPACITY) eventRing.removeFirst();
+            }
+        }catch(Throwable ignored){}
+    }
+
+    public JSONObject recentEvents(String packageName,long afterSeq,int limit){
+        JSONObject out=new JSONObject();
+        JSONArray events=new JSONArray();
+        String packageFilter=packageName==null?"":packageName.trim();
+        int safeLimit=Math.max(1,Math.min(128,limit));
+        ArrayList<JSONObject> matches=new ArrayList<>();
+        long latest; long oldest;
+        synchronized(eventLock){
+            latest=eventSequence;
+            oldest=eventRing.isEmpty()?eventSequence+1:eventRing.peekFirst().optLong("seq",eventSequence+1);
+            for(JSONObject item:eventRing){
+                if(item.optLong("seq",0L)<=afterSeq) continue;
+                if(!packageFilter.isEmpty()&&!packageFilter.equals(item.optString("package",""))) continue;
+                matches.add(item);
+            }
+        }
+        int start=Math.max(0,matches.size()-safeLimit);
+        for(int i=start;i<matches.size();i++) events.put(matches.get(i));
+        try{
+            out.put("latest_seq",latest);
+            out.put("oldest_seq",oldest);
+            out.put("capacity",EVENT_RING_CAPACITY);
+            out.put("package_filter",packageFilter);
+            out.put("after_seq",Math.max(0L,afterSeq));
+            out.put("events",events);
+            out.put("metadata_only",true);
+            out.put("contains_text",false);
+        }catch(Exception ignored){}
+        return out;
+    }
+
     @Override public void onInterrupt(){}
 
     public List<AccessibilityNodeInfo> findText(String text){ return findText(text, ""); }

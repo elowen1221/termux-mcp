@@ -121,3 +121,21 @@ def test_open_app_reports_android_background_start_limitation(monkeypatch):
     assert out['opened'] is False
     assert out['launch_requested'] is True
     assert out['limitation']=='android_background_activity_start'
+
+
+def test_accessibility_events_calls_metadata_endpoint(monkeypatch):
+    calls=[]
+    def fake_accessibility(path,payload=None,**kwargs):
+        calls.append((path,payload))
+        return {"ok":True,"data":{"events":[],"metadata_only":True,"contains_text":False}}
+    monkeypatch.setattr(android_bridge,"_accessibility",fake_accessibility)
+    out=android_bridge.accessibility_events("com.openai.chatgpt",after_seq=12,limit=999)
+    assert out["ok"] is True
+    assert calls == [("/v1/events", {"package":"com.openai.chatgpt","after_seq":12,"limit":128})]
+
+
+def test_accessibility_events_clamps_negative_values(monkeypatch):
+    seen={}
+    monkeypatch.setattr(android_bridge,"_accessibility",lambda path,payload=None,**kwargs: seen.update(path=path,payload=payload) or {"ok":True,"data":{}})
+    android_bridge.accessibility_events(after_seq=-4,limit=0)
+    assert seen == {"path":"/v1/events","payload":{"package":"","after_seq":0,"limit":1}}

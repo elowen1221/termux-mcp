@@ -110,6 +110,10 @@ final class BridgeHttpServer {
                     String pkg=body.optString("package","");
                     JSONObject ctx=pkg.isEmpty()?service.currentContext():service.windowContext(pkg);
                     respond(out,ctx.optBoolean("success",false)?200:404,envelope(ctx.optBoolean("success",false),ctx.optBoolean("success",false)?null:"package window unavailable",ctx));
+                } else if (path.equals("/v1/events")) {
+                    if(service==null){respond(out,409,json(false,"accessibility service unavailable"));return;}
+                    String pkg=body.optString("package",""); long afterSeq=Math.max(0L,body.optLong("after_seq",0L)); int limit=Math.max(1,Math.min(128,body.optInt("limit",64)));
+                    respond(out,200,envelope(true,null,service.recentEvents(pkg,afterSeq,limit)));
                 } else if (path.equals("/v1/ui")) {
                     if(service==null){respond(out,409,json(false,"accessibility service unavailable"));return;}
                     String pkg=body.optString("package",""); android.view.accessibility.AccessibilityNodeInfo root=service.rootForPackage(pkg);

@@ -87,6 +87,15 @@ def current_ui(max_depth: int = 6, package: str = "") -> dict:
     data = _accessibility("/v1/ui", {"max_depth": max_depth, "package": package})
     return data or {"ok": False, "error": "accessibility companion unavailable"}
 
+def accessibility_events(package: str = "", after_seq: int = 0, limit: int = 64) -> dict:
+    payload = {
+        "package": package.strip(),
+        "after_seq": max(0, int(after_seq)),
+        "limit": max(1, min(int(limit), 128)),
+    }
+    data = _accessibility("/v1/events", payload)
+    return data or {"ok": False, "error": "accessibility companion unavailable"}
+
 def screenshot_png() -> bytes | None:
     data = _accessibility("/v1/screenshot")
     if not data or not data.get("ok"):
