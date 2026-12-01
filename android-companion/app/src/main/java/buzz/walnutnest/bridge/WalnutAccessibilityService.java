@@ -22,12 +22,15 @@ import android.view.accessibility.AccessibilityWindowInfo;
 import java.util.ArrayList;
 import java.util.ArrayDeque;
 import java.util.List;
+import java.util.HashMap;
+import java.util.Map;
 
 public final class WalnutAccessibilityService extends AccessibilityService {
     private static volatile WalnutAccessibilityService instance;
     private static final int EVENT_RING_CAPACITY = 256;
     private final Object eventLock = new Object();
     private final ArrayDeque<JSONObject> eventRing = new ArrayDeque<>();
+    private final Map<String,ArrayDeque<JSONObject>> packageEventRings = new HashMap<>();
     private long eventSequence = 0L;
     private BridgeHttpServer bridgeServer;
 
@@ -72,6 +75,14 @@ public final class WalnutAccessibilityService extends AccessibilityService {
                 item.put("seq",++eventSequence);
                 eventRing.addLast(item);
                 while(eventRing.size()>EVENT_RING_CAPACITY) eventRing.removeFirst();
+                String packageKey=pkg==null?"":String.valueOf(pkg);
+                ArrayDeque<JSONObject> packageRing=packageEventRings.get(packageKey);
+                if(packageRing==null){
+                    packageRing=new ArrayDeque<>();
+                    packageEventRings.put(packageKey,packageRing);
+                }
+                packageRing.addLast(item);
+                while(packageRing.size()>EVENT_RING_CAPACITY) packageRing.removeFirst();
             }
         }catch(Throwable ignored){}
     }
@@ -85,11 +96,15 @@ public final class WalnutAccessibilityService extends AccessibilityService {
         long latest; long oldest;
         synchronized(eventLock){
             latest=eventSequence;
-            oldest=eventRing.isEmpty()?eventSequence+1:eventRing.peekFirst().optLong("seq",eventSequence+1);
-            for(JSONObject item:eventRing){
-                if(item.optLong("seq",0L)<=afterSeq) continue;
-                if(!packageFilter.isEmpty()&&!packageFilter.equals(item.optString("package",""))) continue;
-                matches.add(item);
+            ArrayDeque<JSONObject> sourceRing=packageFilter.isEmpty()?eventRing:packageEventRings.get(packageFilter);
+            if(sourceRing==null || sourceRing.isEmpty()){
+                oldest=eventSequence+1;
+            }else{
+                oldest=sourceRing.peekFirst().optLong("seq",eventSequence+1);
+                for(JSONObject item:sourceRing){
+                    if(item.optLong("seq",0L)<=afterSeq) continue;
+                    matches.add(item);
+                }
             }
         }
         int start=Math.max(0,matches.size()-safeLimit);
@@ -98,6 +113,7 @@ public final class WalnutAccessibilityService extends AccessibilityService {
             out.put("latest_seq",latest);
             out.put("oldest_seq",oldest);
             out.put("capacity",EVENT_RING_CAPACITY);
+            out.put("capacity_scope",packageFilter.isEmpty()?"global":"per-package");
             out.put("package_filter",packageFilter);
             out.put("after_seq",Math.max(0L,afterSeq));
             out.put("events",events);
