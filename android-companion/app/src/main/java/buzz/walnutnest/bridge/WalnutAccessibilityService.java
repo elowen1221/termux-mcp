@@ -144,15 +144,26 @@ public final class WalnutAccessibilityService extends AccessibilityService {
     }
 
     public AccessibilityNodeInfo rootForPackage(String packageName){
-        if(packageName==null || packageName.isEmpty()) return getRootInActiveWindow();
+        AccessibilityNodeInfo active=getRootInActiveWindow();
+        if(packageName==null || packageName.isEmpty()) return active;
+        // Prefer the root Android currently considers active. getWindows() may
+        // retain multiple roots for the same package while a Compose app
+        // switches internal screens/conversations; returning the first package
+        // match can therefore expose a stale accessibility tree.
+        if(active!=null && packageName.contentEquals(active.getPackageName())) return active;
         try{
+            AccessibilityNodeInfo focusedMatch=null;
+            AccessibilityNodeInfo fallbackMatch=null;
             for(AccessibilityWindowInfo window:getWindows()){
                 AccessibilityNodeInfo root=window.getRoot();
-                if(root!=null && packageName.contentEquals(root.getPackageName())) return root;
+                if(root==null || !packageName.contentEquals(root.getPackageName())) continue;
+                if(window.isActive()) return root;
+                if(focusedMatch==null && window.isFocused()) focusedMatch=root;
+                if(fallbackMatch==null) fallbackMatch=root;
             }
+            if(focusedMatch!=null) return focusedMatch;
+            if(fallbackMatch!=null) return fallbackMatch;
         }catch(Throwable ignored){}
-        AccessibilityNodeInfo active=getRootInActiveWindow();
-        if(active!=null && packageName.contentEquals(active.getPackageName())) return active;
         return null;
     }
 

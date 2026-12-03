@@ -8,8 +8,8 @@ android {
         applicationId = "buzz.walnutnest.bridge"
         minSdk = 30
         targetSdk = 36
-        versionCode = 39
-        versionName = "0.5.18"
+        versionCode = 40
+        versionName = "0.5.19"
     }
 
     val signingStore = System.getenv("ANDROID_SIGNING_STORE_FILE")
