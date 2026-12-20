@@ -452,6 +452,7 @@ def _build_mcp_app():
             "Before leaving unfinished work, deliberately update the box README if current project truth changed, then call workbench_checkpoint to leave a compact handoff for the next session."
         ),
         json_response=True,
+        stateless_http=True,
         transport_security=_transport_security,
     )
     _transport_security = mcp.settings.transport_security
