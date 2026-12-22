@@ -28,9 +28,12 @@ import java.util.Map;
 public final class WalnutAccessibilityService extends AccessibilityService {
     private static volatile WalnutAccessibilityService instance;
     private static final int EVENT_RING_CAPACITY = 256;
+    private static final int EVIDENCE_RING_CAPACITY = 64;
     private final Object eventLock = new Object();
     private final ArrayDeque<JSONObject> eventRing = new ArrayDeque<>();
     private final Map<String,ArrayDeque<JSONObject>> packageEventRings = new HashMap<>();
+    // Sparse metadata-only evidence survives noisy Compose layout churn.
+    private final Map<String,ArrayDeque<JSONObject>> packageEvidenceRings = new HashMap<>();
     private long eventSequence = 0L;
     private BridgeHttpServer bridgeServer;
 
@@ -83,6 +86,20 @@ public final class WalnutAccessibilityService extends AccessibilityService {
                 }
                 packageRing.addLast(item);
                 while(packageRing.size()>EVENT_RING_CAPACITY) packageRing.removeFirst();
+                int eventType=event.getEventType();
+                boolean editorEvidence=eventType==AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED
+                        || (source!=null && source.isEditable()
+                            && (eventType==AccessibilityEvent.TYPE_VIEW_FOCUSED
+                                || eventType==AccessibilityEvent.TYPE_VIEW_CLICKED));
+                if(editorEvidence){
+                    ArrayDeque<JSONObject> evidenceRing=packageEvidenceRings.get(packageKey);
+                    if(evidenceRing==null){
+                        evidenceRing=new ArrayDeque<>();
+                        packageEvidenceRings.put(packageKey,evidenceRing);
+                    }
+                    evidenceRing.addLast(item);
+                    while(evidenceRing.size()>EVIDENCE_RING_CAPACITY) evidenceRing.removeFirst();
+                }
             }
         }catch(Throwable ignored){}
     }
@@ -114,6 +131,42 @@ public final class WalnutAccessibilityService extends AccessibilityService {
             out.put("oldest_seq",oldest);
             out.put("capacity",EVENT_RING_CAPACITY);
             out.put("capacity_scope",packageFilter.isEmpty()?"global":"per-package");
+            out.put("package_filter",packageFilter);
+            out.put("after_seq",Math.max(0L,afterSeq));
+            out.put("events",events);
+            out.put("metadata_only",true);
+            out.put("contains_text",false);
+        }catch(Exception ignored){}
+        return out;
+    }
+
+    public JSONObject recentEvidence(String packageName,long afterSeq,int limit){
+        JSONObject out=new JSONObject();
+        JSONArray events=new JSONArray();
+        String packageFilter=packageName==null?"":packageName.trim();
+        int safeLimit=Math.max(1,Math.min(64,limit));
+        ArrayList<JSONObject> matches=new ArrayList<>();
+        long latest; long oldest;
+        synchronized(eventLock){
+            latest=eventSequence;
+            ArrayDeque<JSONObject> sourceRing=packageEvidenceRings.get(packageFilter);
+            if(sourceRing==null || sourceRing.isEmpty()){
+                oldest=eventSequence+1;
+            }else{
+                oldest=sourceRing.peekFirst().optLong("seq",eventSequence+1);
+                for(JSONObject item:sourceRing){
+                    if(item.optLong("seq",0L)<=afterSeq) continue;
+                    matches.add(item);
+                }
+            }
+        }
+        int start=Math.max(0,matches.size()-safeLimit);
+        for(int i=start;i<matches.size();i++) events.put(matches.get(i));
+        try{
+            out.put("latest_seq",latest);
+            out.put("oldest_seq",oldest);
+            out.put("capacity",EVIDENCE_RING_CAPACITY);
+            out.put("capacity_scope","per-package-evidence");
             out.put("package_filter",packageFilter);
             out.put("after_seq",Math.max(0L,afterSeq));
             out.put("events",events);
